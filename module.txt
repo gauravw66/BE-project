@@ -1,0 +1,73 @@
+I have compiled all the technical specifications for these modules into a clean, structured format. You can copy the text below and save it as `QKD_Project_Reference.txt` or use it as the foundation for your project report's "Proposed Methodology" section.
+
+---
+
+### **Project Reference: Advanced Quantum Key Distribution System Modules**
+
+#### **1. Module: Qiskit Core (Quantum Backend Integration)**
+
+* **Goal:** Move from classical randomization to physical quantum state simulation.
+* **Implementation:** * **Alice:** Uses `QuantumCircuit(1,1)`. Applies `X` gate if bit=1, then `H` gate if basis=X.
+* **Bob:** Applies `H` gate before measurement if basis=X.
+* **Analysis:** Compare local `AerSimulator` (ideal) results with real `IBM Quantum` hardware to observe "Readout Noise" and "Gate Errors."
+
+
+
+#### **2. Module: Algorithm Comparison (BB84, B92, E91)**
+
+* **Goal:** Benchmark protocol efficiency.
+* **Logic:**
+* **BB84:** 4 states/2 bases. Sifting efficiency: **50%**.
+* **B92:** 2 non-orthogonal states. Sifting efficiency: **25%**.
+* **E91:** Entangled Bell Pairs. Uses **CHSH Inequality** to detect eavesdropping without trusting the photon source.
+
+
+* **Metric:** A side-by-side plot of "Sifted Key Rate" across different noise levels.
+
+#### **3. Module: Distance & Fiber Attenuation**
+
+* **Goal:** Simulate the physical limitations of fiber optic communication.
+* **Formula:** 
+*  = 0.2 dB/km (Standard Fiber).
+*  = Distance (km).
+
+
+* **Impact:** As  increases, the signal-to-noise ratio drops, and the QBER (Quantum Bit Error Rate) rises until key generation is impossible.
+
+#### **4. Module: Cascade Protocol (Error Correction)**
+
+* **Goal:** Fix bit flips over a public channel without revealing the secret key.
+* **Logic:** * Divides the sifted key into blocks.
+* Compares parities; if parities differ, perform a **Binary Search** (Bisection) to find and flip the error.
+* Uses multiple passes with bit-shuffling (interleaving) to ensure 0% error in the final key.
+
+
+
+#### **5. Module: Decoy State Analysis (Hardware Security)**
+
+* **Goal:** Defeat the **Photon Number Splitting (PNS)** attack.
+* **Logic:** Alice intentionally sends "Decoy" pulses with different intensities ().
+* **Detection:** If Eve is stealing photons from multi-photon pulses, the statistics of the Decoy pulses will shift, alerting Alice and Bob even if the signal pulses look normal.
+
+#### **6. Module: Privacy Amplification (Hashing)**
+
+* **Goal:** Shrink the key to eliminate any partial information Eve might have gained.
+* **Logic:** Use a **Universal Hash Function** or **SHA-256**.
+* **Compression:** If the key has 100 bits and we suspect Eve knows 10, we hash it down to an 80-bit final key. Mathematically, Eve's knowledge of the *new* key becomes negligible.
+
+---
+
+### **Summary Table for Report**
+
+| Module | Core Logic | Key Engineering Metric |
+| --- | --- | --- |
+| **Qiskit** | Quantum Gates / SDK | Gate Fidelity vs. Hardware Noise |
+| **Comparison** | Multi-protocol Logic | Sifting Efficiency Ratio |
+| **Distance** | Attenuation Physics | Distance (km) vs. QBER |
+| **Cascade** | Parity Checking | Efficiency of Reconciliation () |
+| **Decoy States** | Intensity Modulation | Multi-photon Detection Rate |
+| **Hashing** | Cryptography | Final Secret Key Rate (bits/sec) |
+
+---
+
+**Would you like me to generate the Qiskit code for the B92 protocol next so you can start the "Algorithm Comparison" module?**
