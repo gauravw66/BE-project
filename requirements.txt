@@ -1,2 +1,8 @@
 qiskit
 numpy
+qiskit-ibm-runtime
+python-dotenv
+pandas
+openpyxl
+matplotlib
+streamlit

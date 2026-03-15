@@ -19,6 +19,21 @@ modules = [
 
 selected = st.sidebar.radio("Choose a QKD module:", modules)
 
+st.sidebar.markdown("---")
+st.sidebar.subheader("IBM Quantum Cloud Settings")
+ibm_token = st.sidebar.text_input("IBM Quantum API Token", type="password", help="Get your token from https://quantum.ibm.com/")
+ibm_instance = st.sidebar.text_input("IBM Quantum Instance (Optional)", placeholder="hub/group/project", help="Format: hub/group/project")
+
+if ibm_token:
+    from modules.qiskit_core import get_available_backends
+    with st.sidebar.status("Fetching backends..."):
+        backends = get_available_backends(ibm_token, ibm_instance)
+    if backends:
+        selected_backend = st.sidebar.selectbox("Select Cloud Backend", backends)
+        st.sidebar.success(f"Connected to {selected_backend}")
+    else:
+        st.sidebar.error("Invalid credentials or no backends available.")
+
 if selected == "Classical BB84 Simulator":
     st.markdown("**Calculation Formula:**")
     st.latex(r"\text{QBER} = \frac{\text{Number of errors}}{\text{Sample size}}")
@@ -150,11 +165,20 @@ elif selected == "Qiskit Core (Quantum Backend Integration)":
     st.latex(r"\text{Quantum state preparation: } |\psi\rangle = H X |0\rangle ")
     st.latex(r"\text{Measurement: } \text{Apply } H \text{ if basis=X, then measure}")
     st.header("Qiskit Core — Quantum Backend Integration")
-    st.write("Simulate quantum state preparation and measurement using Qiskit. Compare ideal simulator results with hardware noise.")
-    from modules.qiskit_core import analyze_results
-    trials = st.number_input("Number of trials", min_value=10, value=100, step=10)
-    run_flag = st.button("Run Qiskit Simulation")
-    if run_flag:
+    st.write("Simulate quantum state preparation and measurement using Qiskit. Compare ideal simulator results with actual quantum hardware execution.")
+    
+    from modules.qiskit_core import analyze_results, run_on_cloud
+    trials = st.number_input("Number of trials (Local Simulator)", min_value=10, value=100, step=10)
+    
+    col1, col2 = st.columns(2)
+    with col1:
+        run_local = st.button("Run Local Simulation")
+    with col2:
+        # Only enable cloud run if token and backend are provided
+        cloud_enabled = ibm_token != "" and 'selected_backend' in locals()
+        run_cloud = st.button("Run on IBM Quantum Cloud", disabled=not cloud_enabled)
+
+    if run_local:
         results = analyze_results(trials=int(trials))
         import pandas as pd
         df = pd.DataFrame(results)
@@ -162,68 +186,113 @@ elif selected == "Qiskit Core (Quantum Backend Integration)":
         st.write("**Summary:**")
         st.write(f"Total trials: {len(df)}")
         st.write(f"Basis match rate: {df[df['alice_basis']==df['bob_basis']].shape[0]/len(df):.2f}")
-        st.success("Qiskit simulation completed.")
+        st.success("Local Qiskit simulation completed.")
+
+    if run_cloud:
+        # Example: Run a single randomized QKD trial on cloud
+        import numpy as np
+        from modules.qiskit_core import simulate_alice, simulate_bob
+        
+        bit = np.random.randint(0, 2)
+        alice_basis = np.random.choice(['Z', 'X'])
+        bob_basis = np.random.choice(['Z', 'X'])
+        
+        qc = simulate_alice(bit, alice_basis)
+        qc = simulate_bob(qc, bob_basis)
+        
+        with st.status(f"Submitting job to {selected_backend}..."):
+            try:
+                job = run_on_cloud(qc, selected_backend, ibm_token)
+                st.write(f"Job ID: `{job.job_id()}`")
+                st.info("Job submitted to IBM Quantum. You can track its progress at [IBM Quantum Platform](https://quantum.ibm.com/jobs)")
+            except Exception as e:
+                st.error(f"Error submitting job: {e}")
 elif selected == "Algorithm Comparison (BB84, B92, E91)":
     st.markdown("**Calculation Formulas:**")
     st.latex(r"\text{BB84 sifting efficiency: } \frac{\text{Basis matches}}{\text{Total trials}} \approx 0.5")
-    st.latex(r"\text{B92 sifting efficiency: } \approx 0.25")
-    st.latex(r"\text{E91 sifting efficiency: } \approx 0.33")
+    st.latex(r"\text{B92 sifting efficiency: } \frac{\text{Definitive counts}}{\text{Total trials}} \approx 0.25")
+    st.latex(r"\text{E91 sifting efficiency: } \frac{\text{Basis matches}}{\text{Total trials}} \approx 0.5 \text{ (Simplified)} ")
     st.header("Algorithm Comparison — BB84, B92, E91")
-    st.write("Benchmark protocol efficiency. Compare sifted key rates and detailed statistics across protocols.")
-    from modules.algorithm_comparison import simulate_bb84, simulate_b92, simulate_e91
-    trials = st.number_input("Number of trials", min_value=10, value=100, step=10, key="alg_trials")
-    bb84_basis_prob = st.slider("BB84: Probability of X basis", min_value=0.0, max_value=1.0, value=0.5, step=0.01, key="bb84_basis_prob")
-    b92_state_prob = st.slider("B92: Probability of + state", min_value=0.0, max_value=1.0, value=0.5, step=0.01, key="b92_state_prob")
-    e91_noise = st.slider("E91: Noise level", min_value=0.0, max_value=0.2, value=0.05, step=0.01, key="e91_noise")
-    run_flag = st.button("Run Protocol Comparison", key="alg_run_flag")
-    if run_flag:
-        import numpy as np
-        alice_bases = np.random.choice(['Z', 'X'], trials, p=[1-bb84_basis_prob, bb84_basis_prob])
-        bob_bases = np.random.choice(['Z', 'X'], trials, p=[1-bb84_basis_prob, bb84_basis_prob])
-        sifted_count = np.sum(alice_bases == bob_bases)
-        bb84_rate = sifted_count / trials
-        bb84_details = {
-            'Total trials': trials,
-            'Basis match count': sifted_count,
-            'Sifted key rate': bb84_rate,
-            'Basis distribution': dict(zip(['Z','X'], [np.sum(alice_bases=='Z'), np.sum(alice_bases=='X')]))
-        }
-        sifted_count_b92 = 0
-        for _ in range(trials):
-            if np.random.random() < b92_state_prob * 0.5:
-                sifted_count_b92 += 1
-        b92_rate = sifted_count_b92 / trials
-        b92_details = {
-            'Total trials': trials,
-            'Definitive result count': sifted_count_b92,
-            'Sifted key rate': b92_rate,
-            'State probability': b92_state_prob
-        }
-        e91_rate = 0.33 + (np.random.random() - 0.5) * 0.05 - e91_noise
-        e91_details = {
-            'Total trials': trials,
-            'Sifted key rate': max(0, e91_rate),
-            'Noise level': e91_noise
-        }
-        import pandas as pd
-        df = pd.DataFrame([
-            ["BB84", bb84_details['Sifted key rate'], bb84_details['Basis match count'], bb84_details['Basis distribution']],
-            ["B92", b92_details['Sifted key rate'], b92_details['Definitive result count'], {'+': int(trials*b92_state_prob), 'other': trials-int(trials*b92_state_prob)}],
-            ["E91", e91_details['Sifted key rate'], None, {'noise': e91_noise}]
-        ], columns=["Protocol", "Sifted Key Rate", "Match/Result Count", "Extra Details"])
-        st.dataframe(df)
-        import matplotlib.pyplot as plt
-        fig, ax = plt.subplots()
-        ax.bar(df["Protocol"], df["Sifted Key Rate"], color=["tab:blue", "tab:orange", "tab:green"])
-        ax.set_ylabel("Sifted Key Rate")
-        ax.set_title("Protocol Efficiency Comparison")
-        st.pyplot(fig)
-        st.markdown("---")
-        st.subheader("Detailed Statistics")
-        st.write("**BB84 Details:**", bb84_details)
-        st.write("**B92 Details:**", b92_details)
-        st.write("**E91 Details:**", e91_details)
-        st.success("Protocol comparison completed.")
+    st.write("Benchmark protocol efficiency using Qiskit quantum circuit simulations.")
+    
+    from modules.algorithm_comparison import compare_protocols, prepare_study_circuits, analyze_batch_results
+    from modules.qiskit_core import run_batch_on_cloud
+    
+    trials = st.number_input("Number of trials (Quantum Simulations)", min_value=1, value=100, step=10, key="alg_trials")
+    
+    col1, col2, col3 = st.columns(3)
+    with col1:
+        run_local = st.button("Run Local Comparison", key="alg_run_local")
+    with col2:
+        cloud_enabled = ibm_token != "" and 'selected_backend' in locals()
+        run_cloud = st.button("Run on IBM Hardware", disabled=not cloud_enabled, key="alg_run_cloud")
+    with col3:
+        run_study = st.button("🔬 Research Study (100 Trials/Alg)", disabled=not cloud_enabled, help="Runs a batch of 300 circuits as a single research-grade job.")
+
+    if run_local or run_cloud or run_study:
+        backend = selected_backend if (run_cloud or run_study) else None
+        backend_name = selected_backend if (run_cloud or run_study) else "Local Simulator"
+        
+        with st.status(f"Running {'Research Study' if run_study else 'Simulations'} on {backend_name}..."):
+            import pandas as pd
+            import matplotlib.pyplot as plt
+            import numpy as np
+
+            if run_study:
+                st.write("Preparing 300 circuits (100 per protocol)...")
+                circuits, metadata = prepare_study_circuits(trials=100)
+                try:
+                    job = run_batch_on_cloud(circuits, selected_backend, ibm_token, ibm_instance)
+                    st.write(f"Batch Job ID: `{job.job_id()}`")
+                    st.info("Waiting for hardware results... (This may take a few minutes)")
+                    job_result = job.result()
+                    results = analyze_batch_results(job_result, metadata)
+                except Exception as e:
+                    st.error(f"Batch execution failed: {e}")
+                    st.stop()
+            else:
+                results = compare_protocols(trials=int(trials), backend=backend)
+            
+            bb84_rate = results['BB84']
+            b92_rate = results['B92']
+            e91_rate = results['E91']
+
+            # Create results dataframe
+            df = pd.DataFrame([
+                {"Protocol": "BB84", "Sifted Key Rate": bb84_rate, "Mechanism": "Basis Matching (1/2)"},
+                {"Protocol": "B92", "Sifted Key Rate": b92_rate, "Mechanism": "Definitive result (1/4)"},
+                {"Protocol": "E91", "Sifted Key Rate": e91_rate, "Mechanism": "Entanglement Matching (1/2)"}
+            ])
+
+            st.subheader("Comparison Results")
+            st.dataframe(df.style.format({"Sifted Key Rate": "{:.2f}"}))
+
+            # Visualization
+            fig, ax = plt.subplots(figsize=(8, 4))
+            bars = ax.bar(df["Protocol"], df["Sifted Key Rate"], color=["#1f77b4", "#ff7f0e", "#2ca02c"])
+            ax.set_ylabel("Sifted Key Rate (Efficiency)")
+            ax.set_title("QKD Protocol Efficiency Comparison")
+            ax.set_ylim(0, 1.0)
+            
+            # Add labels on top of bars
+            for bar in bars:
+                height = bar.get_height()
+                ax.text(bar.get_x() + bar.get_width()/2., height + 0.02,
+                        f'{height:.2f}', ha='center', va='bottom')
+
+            st.pyplot(fig)
+
+            st.markdown("---")
+            st.subheader("Technical Summary")
+            col1, col2, col3 = st.columns(3)
+            with col1:
+                st.info("**BB84** uses 4 states and 2 bases. Alice and Bob randomly pick bases, matching ~50% of the time.")
+            with col2:
+                st.info("**B92** uses 2 non-orthogonal states. Bob chooses a basis to 'veto' the other state, yielding ~25% efficiency.")
+            with col3:
+                st.info("**E91** uses entangled EPR pairs. Measurements in matching bases yield correlated results (~50% efficiency).")
+            
+            st.success("Quantum simulations completed successfully.")
 elif selected == "Distance & Fiber Attenuation":
     st.markdown("**Calculation Formula:**")
     st.latex(r"P_{\text{received}} = P_{\text{sent}} \times 10^{-\alpha L / 10}")
